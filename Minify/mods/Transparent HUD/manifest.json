@@ -1,4 +1,6 @@
 {
+  "builtin": true,
+  "categories": ["interface"],
   "category": "huds",
   "settings": [
     {

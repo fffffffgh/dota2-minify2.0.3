@@ -41,6 +41,8 @@ mods
   "visual": true, // true by default, show it in the UI as a checkbox
   "skip_workshop_check": false, // false by default, if true the mod won't be disabled when workshop tools are missing (use it for mods that can still function without workshop capabilities)
   "version": ">=1.13,<=1.14", // optional, enforces a Minify version requirement (supports operators: >=, <=, >, <, ==)
+  "categories": ["effects", "sounds"], // optional, UI categories ordered by relevance: the first one is the primary category used for filtering, the rest are tags. See "Categories" below
+  "builtin": false, // false by default. Only for mods bundled with Minify itself: the "Clear all" button (deletes the mods the user added) never removes them. Do not set it in mods you distribute
 
   // presets system for custom mod settings
   "presets": [
@@ -124,6 +126,17 @@ mods
   ]
 }
 ```
+
+### Categories
+
+`categories` is purely informational for the Minify UI (the Mods tab filter and the badges on a mod card); it plays no role in patching. Do not confuse it with the legacy `category` key, which only groups mutually exclusive mods (mods sharing such a group conflict with each other) and is also used by the D2PFX plugin.
+
+Available ids, in UI order: `heroes`, `creeps_radiant`, `creeps_dire`, `wards`, `roshan`, `environment`, `effects`, `sounds`, `interface`, `items_buildings`, `other`.
+
+- Pick the category by the game resources the mod actually changes (models, materials, particles, sounds, panorama...), not by its name or folder.
+- The first entry is the primary category the mod is listed under; any further entries are shown as tags. A mod without `categories` is treated as `other` ("Other") and marked as "category not set" in the UI.
+- Before falling back to `other`, the UI checks which game paths a mod without `categories` changes: a `heroes` path segment anywhere in `files/`, `files_uncompiled/`, `blacklist.txt`, `replacer.json`, `remap.json` or the file index of a `.vpk` mod (e.g. `materials/models/heroes/axe/axe.vmat`) lists it under `heroes`, shown as "detected automatically". Declare `categories` to override the guess.
+- Users can reassign a mod from its details window. Such overrides are stored in `config/mod_categories.json` (keyed by mod folder name), take precedence over the manifest and survive mod updates that rewrite `manifest.json`.
 
 ### `files`|`files_uncompiled` directory
 

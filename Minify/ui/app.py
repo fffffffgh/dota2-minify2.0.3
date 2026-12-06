@@ -5,15 +5,16 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from typing import Any, Dict, List, Optional
 
 import webview
-from core import base, config, constants, fs, output, utils
+from core import base, config, constants, fs, output, uninstall, utils
 
-from ui.services import ConfigService, DialogService, ModService, PatchService, PluginService
+from ui.services import ConfigService, DialogService, ModService, PatchService, PluginService, ProfileService
 
 
 class Api:
@@ -24,6 +25,7 @@ class Api:
         self.config_service = ConfigService()
         self.plugin_service = PluginService()
         self.dialog_service = DialogService()
+        self.profile_service = ProfileService(self.mod_service)
 
     def set_window(self, window: Any) -> None:
         self.patch_service.set_window(window)
@@ -98,6 +100,112 @@ class Api:
 
     def set_mods(self, data: Dict[str, bool]) -> bool:
         return self.mod_service.set_mods(data)
+
+    def get_categories(self) -> List[Dict[str, str]]:
+        return self.mod_service.get_categories()
+
+    def set_mod_categories(self, mod_name: str, cats: Any) -> Dict[str, Any]:
+        return self.mod_service.set_mod_categories(mod_name, cats)
+
+    def import_mod_selection(self, folder: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Carries a regular Minify install over to this one (see ModService.import_selection).
+        Without a folder the standard install locations are searched; only if nothing is found
+        there the user is asked to pick the folder.
+        """
+        from core import localization
+
+        if not folder and self.mod_service.find_selection_file(None) is None:
+            title = localization.get_for_locale(config.get("locale", "en")).get(
+                "mods_import_dialog_title", "Select the regular Minify folder"
+            )
+            folder = self.dialog_service.pick_folder(title)
+        return self.mod_service.import_selection(folder)
+
+    def export_mod_selection(self, folder: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Saves our checkboxes as ``mods.json`` for a regular Minify install (see ModService.export_selection).
+        Without a path the user chooses where; the dialog opens in the ``config`` folder of the regular
+        Minify install found through the usual search, when there is one.
+        """
+        from core import localization
+
+        target = folder
+        located = None
+        if not target:
+            located = self.mod_service.find_selection_file(None)
+            desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+            initial_dir = (
+                os.path.dirname(located)
+                if located
+                else (desktop if os.path.isdir(desktop) else os.path.expanduser("~"))
+            )
+            title = localization.get_for_locale(config.get("locale", "en")).get(
+                "mods_export_dialog_title", "Where should mods.json be saved?"
+            )
+            target = self.dialog_service.pick_save_file(
+                title, default_filename="mods.json", initial_dir=initial_dir, file_types=("JSON (*.json)",)
+            )
+            if target and not target.lower().endswith(".json"):
+                target += ".json"
+        result = self.mod_service.export_selection(target)
+        result["located"] = located
+        return result
+
+    def uninstall_app(self) -> Dict[str, Any]:
+        """
+        Removes Minify from the computer (see core.uninstall.run): its leftovers in Dota 2 and Steam, the
+        configs, logs, mods and — once this process has exited — the program folder itself. The window
+        closes on its own when the removal is under way.
+        """
+        if self.patch_service.is_patching():
+            return {
+                "status": "already_running",
+                "root": uninstall.install_root(),
+                "safe_root": False,
+                "game": {"removed": [], "errors": []},
+                "data": {"removed": [], "failed": []},
+                "registry_key": None,
+            }
+        result = uninstall.run()
+        if result["status"] == "ok":
+            self._exit_later()
+        return result
+
+    def _exit_later(self, delay: float = 1.5) -> None:
+        """Closes the program shortly after the answer reached the window (a running program cannot delete itself)."""
+
+        def _quit() -> None:
+            time.sleep(delay)
+            try:
+                self.close()
+                if self._host_shutdown:
+                    self._host_shutdown()
+            except Exception:
+                pass
+            os._exit(0)
+
+        threading.Thread(target=_quit, daemon=True).start()
+
+    def get_profiles(self) -> Dict[str, Any]:
+        return self.profile_service.get_profiles()
+
+    def save_profile(self, name: str = "", profile_id: Optional[str] = None) -> Dict[str, Any]:
+        return self.profile_service.save_profile(name, profile_id)
+
+    def rename_profile(self, profile_id: str, name: str) -> Dict[str, Any]:
+        return self.profile_service.rename_profile(profile_id, name)
+
+    def delete_profile(self, profile_id: str) -> Dict[str, Any]:
+        return self.profile_service.delete_profile(profile_id)
+
+    def clear_mods(self) -> Dict[str, Any]:
+        if self.patch_service.is_patching():
+            return {"status": "already_running", "removed": [], "skipped": [], "failed": []}
+        return {"status": "ok", **self.mod_service.clear_mods()}
+
+    def apply_profile(self, profile_id: str) -> Dict[str, Any]:
+        return self.profile_service.apply_profile(profile_id)
 
     def get_available_languages(self) -> List[str]:
         return self.config_service.get_available_languages()

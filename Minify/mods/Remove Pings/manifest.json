@@ -1,4 +1,6 @@
 {
+  "builtin": true,
+  "categories": ["effects", "sounds"],
   "category": "pings",
   "conflicts": ["Revert Ping Sounds"],
   "settings": [

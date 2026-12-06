@@ -1,4 +1,6 @@
 {
+  "builtin": true,
+  "categories": ["interface"],
   "settings": [
     {
       "key": "margin_between_heroes",

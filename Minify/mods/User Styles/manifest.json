@@ -1,4 +1,6 @@
 {
+  "builtin": true,
+  "categories": ["interface"],
   "settings": [
     {
       "key": "remove_hero_portraits",

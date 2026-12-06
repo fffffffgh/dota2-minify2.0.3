@@ -394,19 +394,22 @@
     showWorkshopModal = false;
   }
 
-  async function handleUninstallConfirm(removeEverything: boolean) {
+  // the header button removes Minify itself (game leftovers, data, program folder); the window closes on its own
+  async function handleUninstallConfirm() {
     showUninstallModal = false;
     if (isPatching) return;
 
     isPatching = true;
     activeTab = "terminal";
     try {
-      await window.pywebview?.api?.start_uninstall(removeEverything);
+      const res = await window.pywebview?.api?.uninstall_app?.();
+      if (!res || res.status !== "ok") isPatching = false;
     } catch (err) {
+      isPatching = false;
       logs = [
         ...logs,
         {
-          text: `Error triggering uninstall: ${err}`,
+          text: `Error uninstalling Minify: ${err}`,
           type: "error",
           timestamp: getCurrentTime(),
         },
@@ -447,6 +450,10 @@
         // ignore
       }
     });
+  }
+
+  function handleModsUpdated() {
+    broadcastToPlugins({ type: "MODS_UPDATED" });
   }
 
   async function handleSaveMods(data: Record<string, boolean>) {
@@ -629,7 +636,7 @@
 
   <main class="content-area">
     <div class="tab-pane" class:hidden={activeTab !== "mods"}>
-      <ModGrid onSaveMods={handleSaveMods} />
+      <ModGrid onSaveMods={handleSaveMods} onModsUpdated={handleModsUpdated} {isPatching} />
     </div>
 
     <div class="tab-pane" class:hidden={activeTab !== "terminal"}>
@@ -644,7 +651,11 @@
     </div>
 
     <div class="tab-pane" class:hidden={activeTab !== "settings"}>
-      <Settings active={activeTab === "settings"} onSettingChange={handleSettingChange} />
+      <Settings
+        active={activeTab === "settings"}
+        onSettingChange={handleSettingChange}
+        onModsUpdated={handleModsUpdated}
+      />
     </div>
 
     {#each pluginTabs as plugin}
