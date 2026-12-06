@@ -123,7 +123,10 @@ def setup_system():
 
     from core import localization, log, migrations
 
-    sys.excepthook = log.unhandled_handler()
+    # Frozen builds install a startup handler before any application imports.
+    # Keep it in place so errors remain visible without a console.
+    if not base.FROZEN:
+        sys.excepthook = log.unhandled_handler()
 
     localization.load_headless()
     conditions.is_dota_running("&error_please_close_dota_terminal", "error")

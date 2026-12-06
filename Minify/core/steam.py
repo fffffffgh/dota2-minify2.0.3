@@ -362,6 +362,7 @@ def handle_non_default_path(steam_root):
         not os.path.exists(os.path.join(steam_library, base.DOTA_EXECUTABLE_PATH))
         and not os.path.exists(os.path.join(steam_library, base.DOTA_EXECUTABLE_PATH_FALLBACK))
     ):
+        root = None
         try:
             import tkinter as tk
             from tkinter import filedialog, messagebox
@@ -386,17 +387,18 @@ def handle_non_default_path(steam_root):
             else:
                 sys.exit()
 
-            root.destroy()
-
         except Exception as e:
-            messagebox.showerror(
-                "Minify Install Path Handler",
-                f'An unexpected error happened. Set your Steam paths in \'config/minify_config.json > "steam_root", "steam_library"\' and restart Minify.\n\nError: {e}',
-                parent=root,
-            )
-            root.lift()
-            root.focus_force()
-            break
+            raise RuntimeError(
+                "Could not select the Steam installation directory. "
+                'Set "steam_root" and "steam_library" in config/minify_config.json and restart Minify. '
+                f"Original error: {e}"
+            ) from e
+        finally:
+            if root is not None:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
     return steam_root
 
 

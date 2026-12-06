@@ -471,11 +471,19 @@ class Api:
         return self.plugin_service.call_api(plugin_id, action, params)
 
 
+def _open_browser_after_webview_failure(reason: str) -> None:
+    output.add_text(f"{reason}, opening in browser...", msg_type="warning")
+    try:
+        _open_in_browser()
+    except Exception as error:
+        raise RuntimeError(f"{reason}. Browser fallback failed: {error}") from error
+
+
 def launch(host: bool = False) -> None:
     if not os.path.isfile(base.dist_index):
-        output.add_text(
-            f"Error: Web UI build file not found at '{base.dist_index}'. Please run 'npm run build' inside Minify/ui/web.",
-            msg_type="error",
+        raise FileNotFoundError(
+            f"Web UI build file not found at '{base.dist_index}'. Rebuild Minify using scripts/build.py "
+            "and keep the entire dist/Minify folder, including _internal, next to the executable."
         )
 
     if host:
@@ -484,13 +492,16 @@ def launch(host: bool = False) -> None:
 
     if base.is_win:
         os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu")  # #186
+        # Check before creating a window so a missing WebView2 can use the browser directly.
+        if not is_webview2_installed():
+            _open_browser_after_webview_failure("WebView2 is not installed")
+            return
 
     debug_mode = bool(config.get("debug_env"))
     webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
     webview.settings["ALLOW_FILE_URLS"] = True
 
     url = Path(base.dist_index).as_uri()
-
     states = utils.read_states()
     window_size = states.get("window_size", {}) if isinstance(states, dict) else {}
     initial_width = window_size.get("width", 960)
@@ -502,77 +513,70 @@ def launch(host: bool = False) -> None:
         initial_height = 680
 
     api = Api()
-    active_theme = config.get("theme", "light")
-    theme_css = api.get_theme_css(active_theme)
-    bg_color = api.config_service.extract_bg_color(theme_css)
-    window = webview.create_window(
-        title=base.TITLE,
-        url=url,
-        js_api=api,
-        width=initial_width,
-        height=initial_height,
-        min_size=(700, 500),
-        resizable=True,
-        background_color=bg_color,
-    )
-
-    def _save_window_size(*args: Any, **kwargs: Any) -> None:
-        w, h = None, None
-        if len(args) >= 2:
-            w, h = args[0], args[1]
-        if w and h and isinstance(w, (int, float)) and isinstance(h, (int, float)):
-            w_int, h_int = int(w), int(h)
-            if w_int >= 700 and h_int >= 500:
-                utils.write_states("window_size", {"width": w_int, "height": h_int})
-
-    window.events.resized += _save_window_size
-
-    # to prevent MSHTML
-    if base.is_win and not is_webview2_installed():
-        api.close()
-        output.add_text("WebView2 not installed, opening in browser...", msg_type="warning")
-        _open_in_browser()
-        return
-
-    webview_failed = False
-
-    if base.is_win:
-        try:
-            from webview.platforms.edgechromium import EdgeChrome
-
-            orig_on_ready = EdgeChrome.on_webview_ready
-
-            def _patched_on_ready(self_ec: Any, sender: Any, args: Any) -> Any:
-                nonlocal webview_failed
-                if not getattr(args, "IsSuccess", True):
-                    output.add_text(
-                        f"WebView2 initialization failed ({getattr(args, 'InitializationException', 'unknown error')}), opening in browser...",
-                        msg_type="warning",
-                    )
-                    webview_failed = True
-                    try:
-                        self_ec.form.Close()
-                    except Exception:
-                        pass
-                    return
-                return orig_on_ready(self_ec, sender, args)
-
-            EdgeChrome.on_webview_ready = _patched_on_ready
-        except Exception:
-            pass
-
-    api.set_window(window)
+    edge_class = None
+    orig_on_ready = None
+    webview_error = None
+    fallback_reason = None
     try:
-        webview.start(debug=debug_mode, icon=base.favicon_file)
-    except Exception as e:
-        api.close()
-        output.add_text(f"WebView initialization failed, opening in browser: {e}", msg_type="warning")
-        _open_in_browser()
-        return
+        active_theme = config.get("theme", "light")
+        theme_css = api.get_theme_css(active_theme)
+        bg_color = api.config_service.extract_bg_color(theme_css)
+        window = webview.create_window(
+            title=base.TITLE,
+            url=url,
+            js_api=api,
+            width=initial_width,
+            height=initial_height,
+            min_size=(700, 500),
+            resizable=True,
+            background_color=bg_color,
+        )
 
-    if webview_failed:
+        def _save_window_size(*args: Any, **kwargs: Any) -> None:
+            w, h = None, None
+            if len(args) >= 2:
+                w, h = args[0], args[1]
+            if w and h and isinstance(w, (int, float)) and isinstance(h, (int, float)):
+                w_int, h_int = int(w), int(h)
+                if w_int >= 700 and h_int >= 500:
+                    utils.write_states("window_size", {"width": w_int, "height": h_int})
+
+        window.events.resized += _save_window_size
+
+        if base.is_win:
+            try:
+                from webview.platforms.edgechromium import EdgeChrome
+
+                orig_on_ready = EdgeChrome.on_webview_ready
+
+                def _patched_on_ready(self_ec: Any, sender: Any, args: Any) -> Any:
+                    nonlocal webview_error
+                    if not getattr(args, "IsSuccess", True):
+                        webview_error = f"WebView2 initialization failed ({getattr(args, 'InitializationException', 'unknown error')})"
+                        try:
+                            self_ec.form.Close()
+                        except Exception:
+                            pass
+                        return
+                    return orig_on_ready(self_ec, sender, args)
+
+                EdgeChrome.on_webview_ready = _patched_on_ready
+                edge_class = EdgeChrome
+            except Exception:
+                pass
+
+        api.set_window(window)
+        webview.start(debug=debug_mode, icon=base.favicon_file)
+        fallback_reason = webview_error
+    except Exception as error:
+        fallback_reason = f"WebView initialization failed ({error})"
+    finally:
+        if edge_class is not None:
+            edge_class.on_webview_ready = orig_on_ready
         api.close()
-        _open_in_browser()
+
+    if fallback_reason:
+        _open_browser_after_webview_failure(fallback_reason)
 
 
 def _find_app_browser() -> Optional[str]:
@@ -685,33 +689,49 @@ def _open_in_browser() -> None:
 
     stop_event = threading.Event()
     api = Api()
-    server = _start_local_server(os.path.dirname(base.dist_index), api)
-    api.set_host_shutdown(lambda: _request_host_shutdown(stop_event, server))
-    url = f"http://127.0.0.1:{server.server_port}/index.html"
-    launch_result = _launch_app_window(url)
-    app_window = launch_result[0] if launch_result else None
-    profile_dir = launch_result[1] if launch_result else None
-    if app_window is None and not webbrowser.open(url):
-        _stop_local_server(server)
-        return
+    server = None
+    app_window = None
+    profile_dir = None
     try:
+        server = _start_local_server(os.path.dirname(base.dist_index), api)
+        api.set_host_shutdown(lambda: _request_host_shutdown(stop_event, server))
+        url = f"http://127.0.0.1:{server.server_port}/index.html"
+        launch_result = _launch_app_window(url)
+        app_window = launch_result[0] if launch_result else None
+        profile_dir = launch_result[1] if launch_result else None
+
         if app_window is not None:
             while app_window.poll() is None and not stop_event.is_set():
                 stop_event.wait(0.5)
-        else:
+            exit_code = app_window.poll()
+            if exit_code not in (None, 0) and not stop_event.is_set():
+                output.add_text(
+                    f"App browser exited with code {exit_code}; trying the default browser...", msg_type="warning"
+                )
+                app_window = None
+
+        if app_window is None and not stop_event.is_set():
+            if not webbrowser.open(url):
+                raise RuntimeError(
+                    "No browser could be opened. Install WebView2 Runtime or configure a working browser."
+                )
             stop_event.wait()
     except KeyboardInterrupt:
         pass
     finally:
-        if app_window is not None and app_window.poll() is None:
-            app_window.terminate()
-            try:
-                app_window.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                app_window.kill()
-        if profile_dir:
-            shutil.rmtree(profile_dir, ignore_errors=True)
-        _stop_local_server(server)
+        try:
+            if app_window is not None and app_window.poll() is None:
+                app_window.terminate()
+                try:
+                    app_window.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    app_window.kill()
+            if profile_dir:
+                shutil.rmtree(profile_dir, ignore_errors=True)
+            if server is not None:
+                _stop_local_server(server)
+        finally:
+            api.close()
 
 
 def _request_host_shutdown(stop_event: threading.Event, server: ThreadingHTTPServer) -> None:

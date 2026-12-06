@@ -52,3 +52,110 @@ jobs:
 
       - name: Run Pytest
         run: uv run pytest
+
+  windows-build-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: uv sync --locked --group dev
+
+      - name: Test startup and fallback on Windows
+        run: uv run pytest -q tests/test_startup.py tests/test_startup_migrations.py tests/test_steam_discovery.py tests/test_ui_launch.py tests/test_build_startup.py
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: Minify/ui/web/package-lock.json
+
+      - name: Install web dependencies and build bundle
+        run: |
+          npm --prefix Minify/ui/web ci
+          uv run python scripts/build.py --clean
+
+      - name: Verify and launch the frozen executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = Join-Path $env:GITHUB_WORKSPACE 'scripts/dist/Minify'
+          $requiredFiles = @(
+            'Minify.exe',
+            '_internal/ui/index.html',
+            '_internal/bin/settings.json',
+            '_internal/_tkinter.pyd',
+            '_internal/_tcl_data/init.tcl',
+            '_internal/_tk_data/tk.tcl',
+            '_internal/webview/js/api.js',
+            '_internal/webview/lib/Microsoft.Web.WebView2.Core.dll',
+            '_internal/webview/lib/Microsoft.Web.WebView2.WinForms.dll',
+            '_internal/webview/lib/runtimes/win-x64/native/WebView2Loader.dll',
+            '_internal/pythonnet/runtime/Python.Runtime.dll',
+            '_internal/clr_loader/ffi/dlls/amd64/ClrLoader.dll'
+          )
+          foreach ($file in $requiredFiles) {
+            if (-not (Test-Path -LiteralPath (Join-Path $bundle $file) -PathType Leaf)) {
+              throw "Missing bundled file: $file"
+            }
+          }
+
+          # Avoid an interactive Steam discovery prompt on the CI machine.
+          $steam = Join-Path $env:RUNNER_TEMP 'minify-smoke-steam'
+          $gameDir = Join-Path $steam 'steamapps/common/dota 2 beta/game/bin/win64'
+          New-Item -ItemType Directory -Force -Path $gameDir | Out-Null
+          New-Item -ItemType File -Force -Path (Join-Path $gameDir 'dota2.exe') | Out-Null
+          $configDir = Join-Path $bundle 'config'
+          New-Item -ItemType Directory -Force -Path $configDir | Out-Null
+          @{ steam_root = $steam; steam_library = $steam } | ConvertTo-Json |
+            Set-Content -LiteralPath (Join-Path $configDir 'minify_config.json') -Encoding utf8NoBOM
+
+          $process = Start-Process -FilePath (Join-Path $bundle 'Minify.exe') -ArgumentList '--version' -WorkingDirectory $bundle -PassThru
+          if (-not $process.WaitForExit(60000)) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw 'Minify.exe did not exit within 60 seconds'
+          }
+          $process.Refresh()
+          if ($process.ExitCode -ne 0) {
+            $log = Join-Path $bundle 'logs/startup.log'
+            if (Test-Path $log) { Get-Content $log }
+            throw "Minify.exe exited with code $($process.ExitCode)"
+          }
+
+      - name: Build browser stand-in
+        shell: pwsh
+        run: |
+          uv run pyinstaller --onefile --noconfirm --name MinifySmokeBrowser --distpath $env:RUNNER_TEMP --workpath (Join-Path $env:RUNNER_TEMP 'browser-build') --specpath $env:RUNNER_TEMP tests/smoke_browser.py
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to build browser stand-in' }
+
+      - name: Smoke test hosted UI and API
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = Join-Path $env:GITHUB_WORKSPACE 'scripts/dist/Minify'
+          $configPath = Join-Path $bundle 'config/minify_config.json'
+          $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json -AsHashtable
+          $config.browser_exec = Join-Path $env:RUNNER_TEMP 'MinifySmokeBrowser.exe'
+          $config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $configPath -Encoding utf8NoBOM
+          $env:MINIFY_SMOKE_RESULT = Join-Path $env:RUNNER_TEMP 'minify-smoke-result.json'
+
+          $process = Start-Process -FilePath (Join-Path $bundle 'Minify.exe') -ArgumentList '--host' -WorkingDirectory $bundle -PassThru
+          if (-not $process.WaitForExit(90000)) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw 'Hosted Minify did not finish within 90 seconds'
+          }
+          $process.Refresh()
+          if ($process.ExitCode -ne 0 -or -not (Test-Path $env:MINIFY_SMOKE_RESULT)) {
+            $log = Join-Path $bundle 'logs/startup.log'
+            if (Test-Path $log) { Get-Content $log }
+            throw "Hosted Minify smoke test failed with exit code $($process.ExitCode)"
+          }
+          Get-Content $env:MINIFY_SMOKE_RESULT

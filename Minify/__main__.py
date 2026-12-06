@@ -5,32 +5,48 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
-from core import base
+# Install this before importing the rest of the application: imports can fail
+# before the normal logging system or the GUI has been initialized.
+from startup import install_exception_handler, report_exception_and_exit, run_app, set_diagnostics_handler
 
-base.original_cwd = os.getcwd()
+install_exception_handler()
 
-# Ensure root directories
-if getattr(sys, "frozen", False):
-    os.chdir(os.path.dirname(os.path.realpath(sys.executable)))
-else:
-    os.chdir(current_dir)
+try:
+    from core import base
 
-os.makedirs("cache", exist_ok=True)
-os.makedirs("config", exist_ok=True)
-os.makedirs("logs", exist_ok=True)
+    base.original_cwd = os.getcwd()
 
-import json
-import shlex
-import subprocess
-import time
-from typing import Optional
+    # Ensure root directories
+    if getattr(sys, "frozen", False):
+        os.chdir(os.path.dirname(os.path.realpath(sys.executable)))
+    else:
+        os.chdir(current_dir)
 
-import helper
-import patch
-import typer
-import ui
-from core import base, constants, mods_shared, utils
-from core import config as _config
+    os.makedirs("cache", exist_ok=True)
+    os.makedirs("config", exist_ok=True)
+    os.makedirs("logs", exist_ok=True)
+
+    import json
+    import shlex
+    import subprocess
+    import time
+    from typing import Optional
+
+    import helper
+    import patch
+    import typer
+    import ui
+    from core import base, constants, log, mods_shared, utils
+    from core import config as _config
+
+    if getattr(sys, "frozen", False):
+        # Keep the existing unhandled crashlog/debug ZIP once its dependencies
+        # are ready, without opening a second dialog during a startup failure.
+        set_diagnostics_handler(log.unhandled_handler(notify=False))
+except Exception:
+    if getattr(sys, "frozen", False):
+        report_exception_and_exit()
+    raise
 
 app = typer.Typer(
     name="dota2-minify",
@@ -231,4 +247,4 @@ def uninstall(
 
 
 if __name__ == "__main__":
-    app()
+    run_app(app)

@@ -8,7 +8,7 @@ import zipfile
 from core import base, output, utils
 
 
-def write_crashlog(header=None, exc_type=None, exc_value=None, exc_traceback=None, handled=True):
+def write_crashlog(header=None, exc_type=None, exc_value=None, exc_traceback=None, handled=True, *, notify=True):
     path = base.log_crashlog if handled else base.log_unhandled
     with utils.open_utf8R(path, "w") as file:
         if handled:
@@ -20,7 +20,7 @@ def write_crashlog(header=None, exc_type=None, exc_value=None, exc_traceback=Non
             file.write("".join(traceback.format_exception(exc_type, exc_value, exc_traceback)))
 
     if base.FROZEN:
-        create_debug_zip()
+        create_debug_zip(notify=notify)
 
 
 def write_warning(header=None, *args, **kwargs):
@@ -48,23 +48,20 @@ def write_warning(header=None, *args, **kwargs):
         output.add_text(console_message, *args, msg_type="warning", **kwargs)
 
 
-def unhandled_handler(handled=False):
+def unhandled_handler(handled=False, *, notify=True):
     def handler(exc_type, exc_value, exc_traceback):
         return write_crashlog(
             handled=handled,
             exc_type=exc_type,
             exc_value=exc_value,
             exc_traceback=exc_traceback,
+            notify=notify,
         )
 
     return handler
 
 
-def create_debug_zip():
-    import ui
-
-    from core import fs
-
+def create_debug_zip(*, notify=True):
     with utils.try_pass():
         timestamp = time.strftime("%Y%m%d-%H%M%S")
         zip_filename = f"minify_debug_{timestamp}.zip"
@@ -83,9 +80,14 @@ def create_debug_zip():
                 if os.path.exists(file_path):
                     zipf.write(file_path)
 
-        if not base.HEADLESS:
-            ui.alert("&heeeeeeeeeeeeeelp", zip_filename)
-        else:
-            output.add_text("&heeeeeeeeeeeeeelp", zip_filename)
+        if notify:
+            import ui
 
-        fs.open_thing(".")
+            from core import fs
+
+            if not base.HEADLESS:
+                ui.alert("&heeeeeeeeeeeeeelp", zip_filename)
+            else:
+                output.add_text("&heeeeeeeeeeeeeelp", zip_filename)
+
+            fs.open_thing(".")

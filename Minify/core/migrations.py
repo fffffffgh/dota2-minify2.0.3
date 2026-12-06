@@ -97,23 +97,29 @@ class Migrations:
                 try:
                     fs.create_dirs(os.path.dirname(target_rescomp))
                     fs.move_path(legacy_rescomp, target_rescomp)
+                    # move_path can log an error and return without moving anything.
+                    if os.path.exists(legacy_rescomp) or not os.path.exists(target_rescomp):
+                        raise OSError("The original files were not moved")
                     output.add_text("Migrated rescomproot to config/")
                 except Exception as e:
                     log.write_warning(f"Failed to migrate rescomproot: {e}")
+                    return
             else:
-                try:
-                    fs.remove_path(legacy_rescomp)
-                    output.add_text("Removed redundant bin/rescomproot since config/rescomproot exists")
-                except Exception as e:
-                    log.write_warning(f"Failed to remove redundant bin/rescomproot: {e}")
+                # An existing destination might be different or only partially
+                # copied by a failed earlier attempt. Preserve the original.
+                log.write_warning(
+                    f"Skipped migrating {legacy_rescomp}: {target_rescomp} already exists. The original files were kept."
+                )
+                return
 
-            # Delete the bin directory when rescomproot migration occurs
-            if os.path.exists(legacy_bin):
-                try:
-                    fs.remove_path(legacy_bin)
-                    output.add_text(f"Removed legacy {legacy_bin} folder")
-                except Exception as e:
-                    log.write_warning(f"Failed to remove legacy {legacy_bin} folder: {e}")
+            # Never delete unrelated assets or a failed migration. Only remove
+            # the old bin folder if it is actually empty.
+            try:
+                os.rmdir(legacy_bin)
+            except OSError:
+                pass
+            else:
+                output.add_text(f"Removed empty legacy {legacy_bin} folder")
 
     def _migrate_stale_rescomproot(self):
         smartprops_path = os.path.join(base.rescomp_override_dir, "game", "bin", "win64", "smartprops.dll")

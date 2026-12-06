@@ -55,8 +55,14 @@ Debugger configurations are also available in `.vscode/launch.json`. However, th
 ## Building the application
 
 ```shell
-uv run scripts/build.py
+npm --prefix Minify/ui/web ci
+uv sync --group dev
+uv run python scripts/build.py
 ```
+
+The result is an **onedir** build in `scripts/dist/Minify`. Run `Minify.exe` from that folder and keep the entire folder together, including `_internal`, `mods`, `plugins`, and `themes`; the executable cannot be distributed by itself. Rebuild the web UI before using `--skip-npm`.
+
+If a frozen build cannot start, it records the exception in `logs/startup.log` next to the executable. If that directory is not writable, it tries `%TEMP%/Dota2-Minify/startup.log` instead. On Windows, a graphical startup error also displays a dialog. WebView2 is used for the application window; if it is unavailable, Minify tries to open a browser.
 
 args:
 

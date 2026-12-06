@@ -27,10 +27,14 @@ if platform.system() != "Windows":
         for pattern in ("libtcl*.so*", "libtk*.so*"):
             binaries.extend((path, ".") for path in glob.glob(os.path.join(lib_dir, pattern)))
 
+web_dist = os.path.abspath(os.path.join(SPECPATH, "../Minify/ui/web/dist"))
+if not os.path.isfile(os.path.join(web_dist, "index.html")):
+    raise SystemExit("Web UI build is missing. Run 'npm --prefix Minify/ui/web ci' and 'npm --prefix Minify/ui/web run build'.")
+
 datas = [
     (os.path.abspath(os.path.join(SPECPATH, "../Minify/bin")), "bin"),
     (os.path.abspath(os.path.join(SPECPATH, "../Minify/locales")), "locales"),
-    (os.path.abspath(os.path.join(SPECPATH, "../Minify/ui/web/dist")), "ui"),
+    (web_dist, "ui"),
     (os.path.abspath(os.path.join(SPECPATH, "../Minify/ui/web/src/app.css")), "ui"),
 ]
 

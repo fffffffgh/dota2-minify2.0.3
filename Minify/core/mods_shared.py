@@ -1,7 +1,6 @@
 "Shared mod scanning logic"
 
 import os
-import sys
 
 from core import base, config
 
@@ -98,8 +97,11 @@ def scan_mods():
         mod_dependencies_list, \
         mod_conflicts_list
 
-    if not os.path.exists(base.mods_dir):
-        sys.exit()
+    if not os.path.isdir(base.mods_dir):
+        raise FileNotFoundError(
+            f"Required mods folder not found at '{os.path.abspath(base.mods_dir)}'. "
+            "Rebuild Minify using scripts/build.py and keep the entire dist/Minify folder together."
+        )
 
     _alphabetical = []
     _with_order = []

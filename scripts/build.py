@@ -130,6 +130,11 @@ def run_npm_build(no_plugins: bool) -> None:
 
 
 def run_pyinstaller() -> None:
+    index = WEB_DIR / "dist" / "index.html"
+    if not index.is_file():
+        log("Error: Web UI build is missing. Run 'npm --prefix Minify/ui/web ci' and build without --skip-npm.")
+        sys.exit(1)
+
     log("Running PyInstaller...")
     executable = "uv" if shutil.which("uv") else "pyinstaller"
     dist_path = str(REPO_ROOT / "scripts" / "dist")
@@ -230,6 +235,10 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+
+    if not (MINIFY_DIR / "mods").is_dir():
+        log("Error: required Minify/mods directory is missing. Restore it from the repository before building.")
+        sys.exit(1)
 
     if args.clean:
         log("Cleaning build and dist directories...")
