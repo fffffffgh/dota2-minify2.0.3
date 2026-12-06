@@ -1,5 +1,13 @@
 {
   "builtin": true,
   "categories": ["environment"],
-  "order": 2
+  "order": 2,
+  "settings": [
+    {
+      "key": "remove_stairs",
+      "text": "Remove stairs",
+      "type": "checkbox",
+      "default": true
+    }
+  ]
 }
