@@ -86,11 +86,35 @@ def get_categories(params: Dict[str, Any] = None) -> List[Dict[str, Any]]:
 
 
 @router.route
+def get_catalog_meta(params: Dict[str, Any] = None) -> Dict[str, Any]:
+    """Static metadata for the catalog: the hero list and tag configs, for client-side grouping."""
+    dm = DataManager()
+    if not dm.load():
+        return {"heroes": [], "tag_configs": {}}
+    consts = dm.constants if isinstance(dm.constants, dict) else {}
+    heroes = consts.get("HEROES_LIST")
+    heroes = [str(h) for h in heroes] if isinstance(heroes, list) else []
+    tag_configs = consts.get("TAG_CONFIGS")
+    return {"heroes": heroes, "tag_configs": tag_configs if isinstance(tag_configs, dict) else {}}
+
+
+@router.route
+def get_hero_assets(params: Dict[str, Any] = None) -> Dict[str, Any]:
+    """Hero portraits bundled with Minify (see hero_assets.py)."""
+    from . import hero_assets
+
+    return hero_assets.get_hero_assets()
+
+
+@router.route
 def get_mods(params: Dict[str, Any] = None) -> List[Dict[str, Any]]:
     params = params or {}
     cat_id = params.get("cat_id", "")
     search = params.get("search", "")
     sort_mode = params.get("sort_mode", "")
+    # Explicit frontend override: the anime/18+ chips deliberately opt into filtered content.
+    include_nsfw = bool(params.get("include_nsfw", False))
+    include_anime = bool(params.get("include_anime", False))
 
     dm = DataManager()
     if not dm.load():
@@ -108,8 +132,8 @@ def get_mods(params: Dict[str, Any] = None) -> List[Dict[str, Any]]:
         else:
             expanded_mods.append(dict(m))
 
-    filter_nsfw = bool(config.get("d2pfx_filter_nsfw", True))
-    filter_anime = bool(config.get("d2pfx_filter_anime", False))
+    filter_nsfw = bool(config.get("d2pfx_filter_nsfw", True)) and not include_nsfw
+    filter_anime = bool(config.get("d2pfx_filter_anime", False)) and not include_anime
 
     filtered = []
     for m in expanded_mods:

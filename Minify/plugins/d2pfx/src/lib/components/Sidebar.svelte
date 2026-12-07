@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Category } from "../types";
   import { t } from "../i18n";
+  import { RAIL_SECTIONS } from "../heroes";
 
   export let categories: Category[] = [];
   export let selectedCategory: string = "";
@@ -10,6 +11,36 @@
   let searchQuery = "";
 
   $: filteredCategories = categories.filter((c) => c.name.toLowerCase().includes(searchQuery.toLowerCase()));
+
+  interface Section {
+    id: string;
+    nameKey: string;
+    items: Category[];
+  }
+
+  // Group the known categories into sections; unknown categories trail in the last ("other") section.
+  $: sections = (() => {
+    const byId = new Map(filteredCategories.map((c) => [c.id, c]));
+    const used = new Set<string>();
+    const out: Section[] = [];
+    for (const section of RAIL_SECTIONS) {
+      const items: Category[] = [];
+      for (const id of section.ids) {
+        const cat = byId.get(id);
+        if (cat) {
+          items.push(cat);
+          used.add(id);
+        }
+      }
+      if (section.id === "other") {
+        for (const cat of filteredCategories) {
+          if (!used.has(cat.id)) items.push(cat);
+        }
+      }
+      if (items.length > 0) out.push({ id: section.id, nameKey: section.nameKey, items });
+    }
+    return out;
+  })();
 </script>
 
 <aside class="sidebar">
@@ -20,14 +51,20 @@
     {#if isLoadingCategories}
       <div class="loading-item">{$t("label_loading_categories")}</div>
     {:else}
-      {#each filteredCategories as cat}
-        <button
-          class="category-item {selectedCategory === cat.id ? 'active' : ''}"
-          on:click={() => onSelectCategory(cat)}
-        >
-          {cat.name}
-        </button>
+      {#each sections as section (section.id)}
+        <div class="section-title">{$t(section.nameKey)}</div>
+        {#each section.items as cat (cat.id)}
+          <button
+            class="category-item {selectedCategory === cat.id ? 'active' : ''}"
+            on:click={() => onSelectCategory(cat)}
+          >
+            {cat.name}
+          </button>
+        {/each}
       {/each}
+      {#if sections.length === 0}
+        <div class="loading-item">{$t("label_no_categories")}</div>
+      {/if}
     {/if}
   </div>
 </aside>
@@ -73,6 +110,20 @@
     overflow-y: auto;
   }
 
+  .section-title {
+    padding: 8px 8px 3px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary, #777);
+    border-bottom: 1px solid var(--border-color, #eee);
+    background: var(--bg-secondary, rgba(0, 0, 0, 0.04));
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
   .loading-item {
     padding: 8px;
     font-size: 11px;
@@ -81,7 +132,7 @@
 
   .category-item {
     width: 100%;
-    padding: 6px 8px;
+    padding: 6px 8px 6px 14px;
     text-align: left;
     border: none;
     border-bottom: 1px solid var(--border-color, #eee);

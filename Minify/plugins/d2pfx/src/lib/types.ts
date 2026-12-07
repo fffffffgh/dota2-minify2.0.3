@@ -13,7 +13,18 @@ export interface D2Mod {
   preview_url?: string | null;
   file?: string;
   links?: any[];
+  /** Group the mod came from in grouped categories (hero-items, item-effects, creeps, ...). */
+  _group?: string | null;
+  _groupId?: string | null;
   [key: string]: any;
+}
+
+export interface HeroAsset {
+  name: string;
+  /** data URI of the portrait */
+  image: string;
+  key: string;
+  folder?: string;
 }
 
 export interface InstalledMod {

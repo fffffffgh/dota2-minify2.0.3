@@ -1,6 +1,19 @@
 {
   "extends": "../ui/web/tsconfig.json",
   "compilerOptions": {
-    "verbatimModuleSyntax": true
-  }
+    "verbatimModuleSyntax": true,
+    "paths": {
+      "svelte": ["../ui/web/node_modules/svelte"],
+      "svelte/*": ["../ui/web/node_modules/svelte/*"],
+      "marked": ["../ui/web/node_modules/marked"],
+      "marked-alert": ["../ui/web/node_modules/marked-alert"]
+    }
+  },
+  "include": [
+    "d2pfx/src/**/*.ts",
+    "d2pfx/src/**/*.svelte",
+    "community/src/**/*.ts",
+    "community/src/**/*.svelte",
+    "../ui/web/src/global.d.ts"
+  ]
 }

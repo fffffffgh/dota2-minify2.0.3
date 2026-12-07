@@ -274,6 +274,10 @@ def main() -> None:
     if (MINIFY_DIR / "themes").exists():
         link_or_copy(MINIFY_DIR / "themes", DIST_MINIFY_DIR / "themes", use_symlink)
 
+    hero_assets = REPO_ROOT / "hero assets"
+    if hero_assets.is_dir():
+        link_or_copy(hero_assets, DIST_MINIFY_DIR / "hero assets", use_symlink)
+
     license_file = REPO_ROOT / "LICENSE"
     if not license_file.exists():
         license_file = MINIFY_DIR / "LICENSE"

@@ -39,6 +39,12 @@
       "text": "&setting_d2pfx_auto_refresh_catalogue",
       "default": true,
       "type": "checkbox"
+    },
+    {
+      "key": "d2pfx_hero_assets_path",
+      "text": "&setting_d2pfx_hero_assets_path",
+      "default": "",
+      "type": "inputbox"
     }
   ]
 }
