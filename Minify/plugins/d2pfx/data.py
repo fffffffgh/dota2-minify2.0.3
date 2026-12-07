@@ -368,6 +368,14 @@ class DataManager:
         data = self.metadata.get("modsData", {}).get(cat_id, [])
         return flatten_mods(data)
 
+    def get_preview_url(self, cat_id, filename):
+        if not filename:
+            return None
+        return f"{PREVIEWS_URL}{cat_id}/{filename}"
+
+    def get_file_url(self, cat_id, filename):
+        return f"{ASSETS_URL}{cat_id}/{filename}"
+
 
 def flatten_mods(data):
     """Flatten a category's mods, keeping the group each mod came from.
@@ -413,10 +421,47 @@ def flatten_mods(data):
     _flatten(data)
     return flattened
 
-    def get_preview_url(self, cat_id, filename):
-        if not filename:
-            return None
-        return f"{PREVIEWS_URL}{cat_id}/{filename}"
 
-    def get_file_url(self, cat_id, filename):
-        return f"{ASSETS_URL}{cat_id}/{filename}"
+def flatten_mods(data):
+    """Flatten a category's mods, keeping the group each mod came from.
+
+    Grouped categories (hero-items, item-effects, creeps, creep-deny, towers, parts)
+    arrive as ``{"groups": [{"id": ..., "name": ..., "mods": [...]}]}``. The group is
+    useful for section headings, so it is carried onto each mod as ``_group`` /
+    ``_groupId`` instead of being discarded.
+    """
+    flattened = []
+
+    def _flatten(item, group=None, group_id=None):
+        if isinstance(item, list):
+            for sub in item:
+                _flatten(sub, group, group_id)
+        elif isinstance(item, dict):
+            if "groups" in item:
+                for sub in item["groups"]:
+                    _flatten(sub, group, group_id)
+            elif "mods" in item:
+                # A dict with "mods" and an "id" or "name" is a group wrapper.
+                group_id = item.get("id", group_id)
+                group = item.get("name", group)
+                _flatten(item["mods"], group, group_id)
+            elif "name" in item:  # It's a mod
+                # Extract authors and senders from links
+                links = item.get("links", [])
+                for key, types in [("author", ("author", "modded")), ("sender", ("sender",))]:
+                    vals = [l.get("name") or l.get("url") for l in links if l.get("type") in types]
+                    vals = [x for x in vals if x]
+                    item[key] = vals[0] if len(vals) == 1 else (vals or None)
+
+                mod = dict(item)
+                mod["_group"] = group
+                mod["_groupId"] = group_id
+                flattened.append(mod)
+            else:
+                # Check if it's a dict that might contain groups/mods
+                for val in item.values():
+                    if isinstance(val, (dict, list)):
+                        _flatten(val, group, group_id)
+
+    _flatten(data)
+    return flattened

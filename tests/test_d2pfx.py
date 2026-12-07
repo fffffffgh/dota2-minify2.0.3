@@ -153,3 +153,108 @@ def test_get_hero_assets_missing_folder(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = hero_assets.get_hero_assets()
     assert result == {"path": None, "assets": {}, "count": 0, "found": False}
+
+
+# --- api-level regression tests (backend dispatch path) ---
+
+CANNED_MODS = {
+    "modsData": {
+        "heroes": [
+            {
+                "name": "Ursa Example",
+                "file": "Ursa Example.zip",
+                "preview": "Ursa Example.webp",
+                "tags": {"effects": True},
+                "links": [{"type": "author", "url": "h6rd"}],
+                "meta": {"date": 1700000000},
+            },
+            {
+                "name": "Axe Another",
+                "file": "Axe Another.zip",
+                "tags": {"effects": False, "icons": False},
+                "links": [],
+                "meta": {"date": 1700000001},
+            },
+        ],
+        "hero-items": {
+            "groups": [
+                {
+                    "id": "axe",
+                    "name": "Axe",
+                    "mods": [
+                        {
+                            "name": "Axe Blades",
+                            "preview": "Axe Blades.webp",
+                            "tags": {},
+                            "links": [],
+                            "meta": {"date": 1700000002},
+                        }
+                    ],
+                }
+            ]
+        },
+    }
+}
+
+CANNED_CONSTANTS = {
+    "HEROES_LIST": ["Axe", "Ursa"],
+    "TAG_CONFIGS": {},
+    "categories": [{"id": "heroes", "name": "Heroes"}],
+    "translations": {},
+}
+
+
+def _seed_manager(monkeypatch):
+    """Route DataManager at canned data instead of the network/cache."""
+    from plugins.d2pfx import api
+    from plugins.d2pfx.data import DataManager
+
+    monkeypatch.setattr(DataManager, "_needs_refresh", lambda self: False)
+
+    def fake_fetch(self, filename, force_refresh=False):
+        return CANNED_MODS if filename == "mods.json.gz" else CANNED_CONSTANTS
+
+    monkeypatch.setattr(DataManager, "fetch_gz_json", fake_fetch)
+    monkeypatch.setattr(api.config, "get", lambda key, default=None: default)
+    monkeypatch.setattr(api.config, "write_json_file", lambda *a, **k: None)
+    return api
+
+
+def test_get_mods_returns_list_with_preview_urls(monkeypatch):
+    """Regression: get_preview_url used to become unreachable, crashing get_mods for every mod with a preview."""
+    api = _seed_manager(monkeypatch)
+    mods = api.get_mods({"cat_id": "heroes"})
+    assert isinstance(mods, list)
+    assert [m["name"] for m in mods] == ["Ursa Example", "Axe Another"]
+    assert (
+        mods[0]["preview_url"]
+        == "https://raw.githubusercontent.com/h6rd/Dota2PornFxWeb/main/assets/previews/heroes/Ursa Example.webp"
+    )
+    assert mods[1]["preview_url"] is None
+
+
+def test_get_mods_grouped_category_keeps_group_and_urls(monkeypatch):
+    api = _seed_manager(monkeypatch)
+    mods = api.get_mods({"cat_id": "hero-items"})
+    assert [m["name"] for m in mods] == ["Axe Blades"]
+    assert mods[0]["_group"] == "Axe"
+    assert (
+        mods[0]["preview_url"].endswith("asset/previews/hero-items/Axe Blades.webp")
+        or "hero-items/Axe Blades.webp" in mods[0]["preview_url"]
+    )
+
+
+def test_get_mods_include_nsfw_chip_passes_adult_filter(monkeypatch):
+    api = _seed_manager(monkeypatch)
+    canned_adult = json.loads(json.dumps(CANNED_MODS))
+    canned_adult["modsData"]["heroes"][0]["tags"] = {"adult": True}
+    monkeypatch.setattr(
+        api.DataManager,
+        "fetch_gz_json",
+        lambda self, filename, force_refresh=False: canned_adult if filename == "mods.json.gz" else CANNED_CONSTANTS,
+    )
+    assert [m["name"] for m in api.get_mods({"cat_id": "heroes"})] == ["Axe Another"]
+    assert {m["name"] for m in api.get_mods({"cat_id": "heroes", "include_nsfw": True})} == {
+        "Ursa Example",
+        "Axe Another",
+    }
