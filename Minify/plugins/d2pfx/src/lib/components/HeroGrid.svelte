@@ -135,8 +135,8 @@
 
   .tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
   }
 
   .tile {
@@ -156,11 +156,7 @@
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    object-position: 50% 12%;
-    transition:
-      filter 0.15s ease,
-      transform 0.15s ease;
+   object-fit: contain; object-position: 50% 50%; padding: 5px; box-sizing: border-box;
   }
 
   .tile:hover img,
@@ -223,7 +219,7 @@
     right: 0;
     bottom: 0;
     padding: 14px 4px 4px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     line-height: 1.25;
     text-align: center;

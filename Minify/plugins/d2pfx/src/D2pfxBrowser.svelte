@@ -612,7 +612,7 @@
     padding: 0;
     background: var(--bg-primary, #fff);
     color: var(--text-primary, #000);
-    font-family: inherit;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
     font-size: 13px;
   }
 
